@@ -144,7 +144,7 @@ export function buildVillageRoads(tex: VillageTextures): THREE.Group {
     [25, 19.5, 4.6, 2, 0.12],
     [31, 6.5, 4.2, 0, 0.12],
     [36, -9.5, 4.5, 1, 0.12],
-    [48, -22.2, 5.2, 0, 0.17],
+    [48, -21.0, 5.2, 0, 0.17],
     [43, 12.2, 3.0, 2, 0.13],
     [54, 15.8, 3.2, 1, 0.13],
     [48, -42, 4.4, 0, TEMPLE_TERRACE.height + 0.06],
@@ -675,23 +675,54 @@ export function buildSacredComplex(
   });
   const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x4b2f1c, roughness: 0.8 });
 
-  // Stone retaining terrace wall & wide staircase down to plaza
+  // Stone retaining terrace wall, red-white striped coping & wide granite staircase down to plaza
   const retaining = new THREE.Mesh(new THREE.BoxGeometry(66, baseY + 1.4, 2.2), graniteMat);
   retaining.position.set(65, baseY * 0.5 - 0.6, TEMPLE_TERRACE.maxZ + 0.5);
   group.add(retaining);
 
-  const stairsCount = 8;
+  // Decorative low striped parapet flanking the stairs along the terrace edge
+  const stairL = TEMPLE_TERRACE.stairCenterX - TEMPLE_TERRACE.stairHalfWidth - 0.8;
+  const stairR = TEMPLE_TERRACE.stairCenterX + TEMPLE_TERRACE.stairHalfWidth + 0.8;
+  const leftWallLen = Math.max(1, stairL - 32);
+  const leftParapet = new THREE.Mesh(new THREE.BoxGeometry(leftWallLen, 0.72, 0.72), stripeMat);
+  leftParapet.position.set(32 + leftWallLen * 0.5, baseY + 0.36, TEMPLE_TERRACE.maxZ + 0.9);
+  group.add(leftParapet);
+  const rightWallLen = Math.max(1, 98 - stairR);
+  const rightParapet = new THREE.Mesh(new THREE.BoxGeometry(rightWallLen, 0.72, 0.72), stripeMat);
+  rightParapet.position.set(stairR + rightWallLen * 0.5, baseY + 0.36, TEMPLE_TERRACE.maxZ + 0.9);
+  group.add(rightParapet);
+
+  const stairsCount = 10;
+  const stairRun = TEMPLE_TERRACE.stairBottomZ - (TEMPLE_TERRACE.maxZ - 0.8);
   for (let i = 0; i < stairsCount; i++) {
     const t = i / stairsCount;
     const stepH = (baseY / stairsCount) * (i + 1);
-    const stepZ = TEMPLE_TERRACE.stairBottomZ - t * (TEMPLE_TERRACE.stairBottomZ - (TEMPLE_TERRACE.maxZ - 0.8));
+    const stepZ = TEMPLE_TERRACE.stairBottomZ - t * stairRun;
     const step = new THREE.Mesh(
-      new THREE.BoxGeometry(TEMPLE_TERRACE.stairHalfWidth * 2, stepH, 1.3),
+      new THREE.BoxGeometry(TEMPLE_TERRACE.stairHalfWidth * 2, stepH, 1.05),
       graniteMat,
     );
     step.position.set(TEMPLE_TERRACE.stairCenterX, stepH * 0.5, stepZ);
     group.add(step);
   }
+
+  // Twin sloped stone stair balustrades with decorative corner lotus bollards
+  [-1, 1].forEach((side) => {
+    const bx = TEMPLE_TERRACE.stairCenterX + side * (TEMPLE_TERRACE.stairHalfWidth + 0.48);
+    const bLen = Math.hypot(stairRun, baseY);
+    const bSlope = Math.atan2(baseY, stairRun);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.82, bLen + 0.8), creamMat);
+    rail.position.set(bx, baseY * 0.5 + 0.35, (TEMPLE_TERRACE.stairBottomZ + TEMPLE_TERRACE.maxZ) * 0.5 - 0.2);
+    rail.rotation.x = bSlope;
+    group.add(rail);
+
+    const post = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 1.15), graniteMat);
+    post.position.set(bx, 0.58, TEMPLE_TERRACE.stairBottomZ + 0.45);
+    group.add(post);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), goldMat);
+    cap.position.set(bx, 1.32, TEMPLE_TERRACE.stairBottomZ + 0.45);
+    group.add(cap);
+  });
 
   // Flagstone paved courtyard on terrace
   const courtyard = new THREE.Mesh(new THREE.PlaneGeometry(63, 38), graniteMat);

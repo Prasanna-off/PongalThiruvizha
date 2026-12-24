@@ -581,8 +581,8 @@ export function buildVillageNature(
   group.add(banyan);
   colliders.addCircle(bx, bz, 2.0, 'banyan');
 
-  // InstancedMesh broad-crowned forest trees covering mountain slopes & natural perimeter
-  const treeCount = 260;
+  // InstancedMesh broad-crowned forest trees covering mountain slopes & lush ridge behind the Sacred Complex
+  const treeCount = 360;
   const tTrunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 3.6, 6);
   tTrunkGeo.translate(0, 1.8, 0);
   const tCrownGeo = new THREE.DodecahedronGeometry(2.6, 1);
@@ -599,24 +599,24 @@ export function buildVillageNature(
   const cTmp = new THREE.Color();
   let placed = 0;
   let attempts = 0;
-  while (placed < treeCount && attempts < 1400) {
+  while (placed < treeCount && attempts < 2200) {
     attempts++;
     const angle = hash2D(attempts, 9.1) * Math.PI * 2;
-    const radius = 58 + Math.pow(hash2D(attempts, 4.3), 0.72) * 115;
+    const radius = 56 + Math.pow(hash2D(attempts, 4.3), 0.72) * 124;
     const tx = Math.cos(angle) * radius;
-    const tz = Math.sin(angle) * radius - 14;
+    const tz = Math.sin(angle) * radius - 18;
 
     // Keep clear of village center, river channel, sacred complex, waterfall & farm core
     if (tz > -68 && Math.abs(tx - getRiverCenterX(tz)) < getRiverHalfWidth(tz) + 6.5) continue;
-    if (tx > 28 && tx < 102 && tz > -78 && tz < -24) continue;
+    if (tx > 28 && tx < 102 && tz > -72 && tz < -24) continue;
     if (tx < -44 && tx > -96 && tz > -32 && tz < 62) continue;
     if (tx > 14 && tx < 88 && tz > -18 && tz < 62) continue;
     if (Math.hypot(tx + 26, tz + 84) < 12) continue;
 
     const ty = getTerrainHeight(tx, tz);
-    if (ty < -0.2 || ty > 28) continue;
+    if (ty < -0.2 || ty > 38) continue;
 
-    const sc = 0.82 + hash2D(attempts, 2.2) * 0.75;
+    const sc = 0.85 + hash2D(attempts, 2.2) * 0.85;
     dummy.position.set(tx, ty, tz);
     dummy.rotation.set(0, hash2D(attempts, 6.7) * Math.PI * 2, 0);
     dummy.scale.setScalar(sc);
@@ -624,7 +624,7 @@ export function buildVillageNature(
     tTrunks.setMatrixAt(placed, dummy.matrix);
     tCrowns.setMatrixAt(placed, dummy.matrix);
 
-    cTmp.setHSL(0.28 + (hash2D(attempts, 3.8) - 0.5) * 0.06, 0.42, 0.25 + hash2D(attempts, 1.4) * 0.14);
+    cTmp.setHSL(0.28 + (hash2D(attempts, 3.8) - 0.5) * 0.06, 0.44, 0.24 + hash2D(attempts, 1.4) * 0.14);
     tCrowns.setColorAt(placed, cTmp);
     placed++;
   }

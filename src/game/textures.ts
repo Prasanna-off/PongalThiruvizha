@@ -26,6 +26,18 @@ export interface VillageTextures {
   veshtiKasavu: THREE.CanvasTexture;
   leatherGrain: THREE.CanvasTexture;
   leatherBump: THREE.CanvasTexture;
+  skinBump: THREE.CanvasTexture;
+  plaidBlueLungi: THREE.CanvasTexture;
+  plaidBrownLungi: THREE.CanvasTexture;
+  plaidDarkLungi: THREE.CanvasTexture;
+  plaidShirtWarm: THREE.CanvasTexture;
+  plaidShirtBrown: THREE.CanvasTexture;
+  plaidShirtBlue: THREE.CanvasTexture;
+  sareeMustardPlaid: THREE.CanvasTexture;
+  sareeMaroonPlaid: THREE.CanvasTexture;
+  pavadaiMagentaBrocade: THREE.CanvasTexture;
+  pavadaiGreenBrocade: THREE.CanvasTexture;
+  silkYellowZari: THREE.CanvasTexture;
   kolamPatterns: THREE.CanvasTexture[];
   contactShadow: THREE.CanvasTexture;
   waterFoam: THREE.CanvasTexture;
@@ -407,6 +419,136 @@ function makeLeather(aniso: number): { color: THREE.CanvasTexture; bump: THREE.C
   };
 }
 
+/** Subtle organic skin micro-relief bump texture to eliminate smooth plastic shading */
+function makeSkinBump(aniso: number): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4200; i++) {
+    const v = 114 + Math.floor(Math.random() * 28);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  return finishTexture(c, { srgb: false, repeatX: 3, repeatY: 3, anisotropy: aniso });
+}
+
+/** Authentic South Indian woven plaid / checkered cotton fabric (lungis, shirts, sarees) */
+function makePlaid(
+  baseHex: string,
+  stripeA: string,
+  stripeB: string,
+  accentHex: string,
+  cellSize: number,
+  aniso: number,
+  borderHex?: string,
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle woven drape shading
+  for (let x = 0; x < 256; x += 24) {
+    const g = ctx.createLinearGradient(x, 0, x + 24, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0.08)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.07)');
+    g.addColorStop(1, 'rgba(0,0,0,0.06)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 24, 256);
+  }
+
+  for (let pos = 0; pos < 256; pos += cellSize) {
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = stripeA;
+    ctx.fillRect(pos, 0, cellSize * 0.28, 256);
+    ctx.fillRect(0, pos, 256, cellSize * 0.28);
+
+    ctx.globalAlpha = 0.34;
+    ctx.fillStyle = stripeB;
+    ctx.fillRect(pos + cellSize * 0.45, 0, cellSize * 0.16, 256);
+    ctx.fillRect(0, pos + cellSize * 0.45, 256, cellSize * 0.16);
+
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(pos + cellSize * 0.72, 0, 2.5, 256);
+    ctx.fillRect(0, pos + cellSize * 0.72, 256, 2.5);
+  }
+  ctx.globalAlpha = 1;
+
+  // Fine cotton warp/weft thread grain
+  for (let i = 0; i < 256; i += 4) {
+    ctx.fillStyle = i % 8 === 0 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.04)';
+    ctx.fillRect(i, 0, 1, 256);
+    ctx.fillRect(0, i, 256, 1);
+  }
+
+  if (borderHex) {
+    ctx.fillStyle = borderHex;
+    ctx.fillRect(0, 224, 256, 24);
+    ctx.fillStyle = '#e8b948';
+    ctx.fillRect(0, 219, 256, 4);
+    ctx.fillRect(0, 248, 256, 4);
+  }
+
+  return finishTexture(c, { repeatX: 1, repeatY: 1, anisotropy: aniso });
+}
+
+/** Traditional Pattu Pavadai silk brocade skirt with gold motifs & wide zari border */
+function makePavadaiBrocade(
+  baseHex: string,
+  darkFoldHex: string,
+  borderHex: string,
+  goldHex: string,
+  aniso: number,
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Soft vertical skirt pleats
+  for (let x = 0; x < 256; x += 22) {
+    const g = ctx.createLinearGradient(x, 0, x + 22, 0);
+    g.addColorStop(0, darkFoldHex);
+    g.addColorStop(0.45, 'rgba(255,240,210,0.16)');
+    g.addColorStop(1, darkFoldHex);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 22, 256);
+  }
+
+  // Scattered gold diamond zari buttis
+  ctx.fillStyle = goldHex;
+  for (let y = 26; y < 185; y += 34) {
+    const offset = (Math.floor(y / 34) % 2) * 16;
+    for (let x = 12 + offset; x < 256; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6);
+      ctx.lineTo(x + 5, y);
+      ctx.lineTo(x, y + 6);
+      ctx.lineTo(x - 5, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Wide ornate traditional zari lower border
+  ctx.fillStyle = borderHex;
+  ctx.fillRect(0, 198, 256, 58);
+  ctx.fillStyle = goldHex;
+  ctx.fillRect(0, 194, 256, 6);
+  ctx.fillRect(0, 212, 256, 4);
+  ctx.fillRect(0, 240, 256, 7);
+  for (let x = 8; x < 256; x += 18) {
+    ctx.beginPath();
+    ctx.moveTo(x, 218);
+    ctx.lineTo(x + 6, 227);
+    ctx.lineTo(x, 236);
+    ctx.lineTo(x - 6, 227);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  return finishTexture(c, { repeatX: 1.5, repeatY: 1, anisotropy: aniso });
+}
+
 function makePaddyField(aniso: number): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = '#5e882b';
@@ -626,6 +768,18 @@ export function createVillageTextures(renderer: THREE.WebGLRenderer): VillageTex
     veshtiKasavu: reg(makeVeshtiKasavu(aniso)),
     leatherGrain: reg(leather.color),
     leatherBump: reg(leather.bump),
+    skinBump: reg(makeSkinBump(aniso)),
+    plaidBlueLungi: reg(makePlaid('#3c6896', '#7ba7cf', '#234266', '#eef4fa', 36, aniso)),
+    plaidBrownLungi: reg(makePlaid('#7a5b44', '#a88a70', '#4d3524', '#ede1cf', 38, aniso)),
+    plaidDarkLungi: reg(makePlaid('#42403c', '#706a60', '#2b2926', '#ded9cf', 32, aniso)),
+    plaidShirtWarm: reg(makePlaid('#c89c68', '#a34a3a', '#35486b', '#f2e8d5', 32, aniso)),
+    plaidShirtBrown: reg(makePlaid('#8f7558', '#5e4630', '#d8cdb8', '#3c2e22', 30, aniso)),
+    plaidShirtBlue: reg(makePlaid('#5c7288', '#344759', '#9ab0bf', '#d9ceb8', 32, aniso)),
+    sareeMustardPlaid: reg(makePlaid('#c99438', '#8c3530', '#5a7852', '#e8b94c', 36, aniso, '#7a2626')),
+    sareeMaroonPlaid: reg(makePlaid('#7a322c', '#9c4e38', '#4f1e1a', '#d9a441', 34, aniso, '#541e1b')),
+    pavadaiMagentaBrocade: reg(makePavadaiBrocade('#7f2c5b', 'rgba(42,10,30,0.28)', '#621d38', '#e8b646', aniso)),
+    pavadaiGreenBrocade: reg(makePavadaiBrocade('#286442', 'rgba(12,38,24,0.3)', '#1e4a32', '#e8b84c', aniso)),
+    silkYellowZari: reg(makePavadaiBrocade('#cf962e', 'rgba(110,64,12,0.22)', '#6b1d28', '#f2c95e', aniso)),
     kolamPatterns: [
       reg(makeKolam(0, aniso)),
       reg(makeKolam(1, aniso)),

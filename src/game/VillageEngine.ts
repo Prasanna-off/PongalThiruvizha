@@ -198,7 +198,7 @@ export class VillageEngine {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
@@ -208,6 +208,7 @@ export class VillageEngine {
     // Zero-dependency procedural studio environment reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.72;
     pmrem.dispose();
 
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
@@ -228,15 +229,15 @@ export class VillageEngine {
     this.sunLight.position.set(95, 72, 68);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 15;
-    this.sunLight.shadow.camera.far = 260;
-    const d = 105;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 220;
+    const d = 56;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.025;
     this.sunLight.target.position.set(8, 0, -4);
     this.scene.add(this.sunLight, this.sunLight.target);
 
@@ -782,6 +783,12 @@ export class VillageEngine {
     this.camLookSmooth.lerp(this._camTarget, k);
     this.camera.position.copy(this.camPosSmooth);
     this.camera.lookAt(this.camLookSmooth);
+
+    // Keep tight directional shadow frustum centered around active view/player for crisp character shadows
+    const cfg = MOOD_CONFIGS[this.activeMood];
+    const focus = this.cameraMode === 'follow' ? this.playerPos : this.orbitTargetGoal;
+    this.sunLight.target.position.set(focus.x, 0, focus.z);
+    this.sunLight.position.set(focus.x + cfg.sunPos[0] * 0.72, cfg.sunPos[1] * 0.78, focus.z + cfg.sunPos[2] * 0.72);
   }
 
   private updateWorldAnimations(dt: number): void {
@@ -849,7 +856,16 @@ export class VillageEngine {
       const dist = Math.hypot(dx, dz);
       const near = dist < 6.5;
       if (near) {
-        n.armR.rotation.z = THREE.MathUtils.damp(n.armR.rotation.z, 2.3 + Math.sin(t * 6.5 + n.phase) * 0.35, 8, dt);
+        const holdsPropOnWaveArm =
+          n.def.archetype === 'archakar' || n.def.archetype === 'sugarcane_farmer';
+        const baseWave = holdsPropOnWaveArm ? 0.55 : 1.95;
+        const amp = holdsPropOnWaveArm ? 0.22 : 0.28;
+        n.waveArm.rotation.z = THREE.MathUtils.damp(
+          n.waveArm.rotation.z,
+          n.waveSign * (baseWave + Math.sin(t * 6.0 + n.phase) * amp),
+          8,
+          dt,
+        );
         const worldAng = Math.atan2(dx, dz);
         let relAng = worldAng - n.def.facing;
         while (relAng > Math.PI) relAng -= Math.PI * 2;
@@ -857,7 +873,7 @@ export class VillageEngine {
         relAng = THREE.MathUtils.clamp(relAng, -0.85, 0.85);
         n.head.rotation.y = THREE.MathUtils.damp(n.head.rotation.y, relAng, 5, dt);
       } else {
-        n.armR.rotation.z = THREE.MathUtils.damp(n.armR.rotation.z, 0.08, 6, dt);
+        n.waveArm.rotation.z = THREE.MathUtils.damp(n.waveArm.rotation.z, n.waveSign * 0.06, 6, dt);
         n.head.rotation.y = THREE.MathUtils.damp(n.head.rotation.y, Math.sin(t * 0.45 + n.phase) * 0.14, 3, dt);
       }
       n.group.position.y =

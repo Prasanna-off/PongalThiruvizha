@@ -31,6 +31,21 @@ export interface NpcDef {
   pos: [number, number];
   facing: number;
   archetype:
+    | 'thatha_murugan'
+    | 'kathiravan_host'
+    | 'kolam_girl'
+    | 'bike_youth'
+    | 'moped_uncle'
+    | 'archakar'
+    | 'village_thatha'
+    | 'meena_girl'
+    | 'mustard_saree'
+    | 'garland_woman'
+    | 'elder_paati'
+    | 'sister_maria'
+    | 'imam_abdul'
+    | 'cattle_owner'
+    | 'sugarcane_farmer'
     | 'elder_man'
     | 'woman_saree'
     | 'priest'
