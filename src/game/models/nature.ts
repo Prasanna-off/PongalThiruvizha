@@ -363,12 +363,14 @@ export function buildFarmFields(
     [-86, 44, 18, 20, false],
   ];
 
-  plots.forEach(([x, z, w, d, golden]) => {
+  plots.forEach(([x, z, w, d, golden], idx) => {
     const gy = getTerrainHeight(x, z);
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(w - 1.2, d - 1.2),
       golden ? paddyGoldMat : paddyGreenMat,
     );
+    pad.name = `paddy_plot_${idx}`;
+    pad.userData = { x, z, w: w - 1.0, d: d - 1.0, gy };
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(x, gy + 0.14, z);
     pad.receiveShadow = true;

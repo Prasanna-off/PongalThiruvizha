@@ -7,6 +7,8 @@ import {
   LANDMARK_MAP,
   LANDMARKS,
   MOOD_CONFIGS,
+  STADIUM_CENTER,
+  STADIUM_GATE_ANGLE,
   TEMPLE_TERRACE,
 } from './constants';
 import { VillageAudio } from './audio';
@@ -32,6 +34,24 @@ import {
   buildPlayerRig,
   buildVillageNpcs,
 } from './models/actors';
+import {
+  EXTRA_AMBIENT_VILLAGERS,
+  HERO_GLB_SPEC,
+  NPC_GLB_SPECS,
+  clearGlbCharacterCache,
+  disposeGlbObject,
+  loadNormalizedGlbCharacter,
+} from './models/glbCharacters';
+import {
+  WORLD_GLB_URLS,
+  clearGlbWorldCache,
+  loadNormalizedGlbAsset,
+} from './models/glbWorld';
+import {
+  type AnimatedFarmRefs,
+  FARM_LOCATIONS,
+  buildTreeFarms,
+} from './models/farms';
 import {
   type AnimatedNatureRefs,
   buildFarmFields,
@@ -95,10 +115,17 @@ export class VillageEngine {
     birds: [],
   };
 
+  private farmAnim: AnimatedFarmRefs = {
+    swayingPalms: [],
+    swayingLeaves: [],
+  };
+
   private playerRig: PlayerRig;
   private npcs: AnimatedNpc[] = [];
   private cows: AnimatedCow[] = [];
   private poultry: AnimatedBird[] = [];
+  private ambientVillagers: Array<{ group: THREE.Group; visual: THREE.Group; phase: number }> = [];
+  private stadiumCows: Array<{ group: THREE.Group; t: number; speed: number; lateral: number; phase: number }> = [];
   private bullockCart: BullockCartActor;
   private dustPool: DustParticle[] = [];
 
@@ -260,6 +287,7 @@ export class VillageEngine {
     this.scene.add(buildMarketAndBanners(this.textures, this.colliders));
     this.scene.add(buildCattleYard(this.textures, this.colliders));
     this.scene.add(buildFarmFields(this.textures, this.colliders));
+    this.scene.add(buildTreeFarms(this.textures, this.farmAnim, this.colliders));
     this.scene.add(buildVillageNature(this.textures, this.natureAnim, this.colliders));
 
     // Build player, villagers, cattle, poultry & moving bullock cart
@@ -280,6 +308,10 @@ export class VillageEngine {
 
     this.bullockCart = buildBullockCart(this.textures);
     this.scene.add(this.bullockCart.group);
+
+    // Load exact user-provided GLB models (hero + all villagers + landmarks/architecture/nature/bulls)
+    this.loadCharacterGlbs();
+    this.loadWorldGlbs();
 
     // Pre-allocate pooled dust particles (footsteps / jump landings)
     const dustGeo = new THREE.SphereGeometry(0.16, 6, 6);
@@ -327,6 +359,481 @@ export class VillageEngine {
     this.lastTime = performance.now();
     this.emitHud();
     this.tick();
+  }
+
+  private loadCharacterGlbs(): void {
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+
+    const disposeFallback = (obj: THREE.Object3D): void => {
+      obj.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((mat) => mat.dispose());
+      });
+    };
+
+    // 1. Hero (City Guy)
+    loadNormalizedGlbCharacter(HERO_GLB_SPEC, maxAniso)
+      .then((glbHero) => {
+        if (this.disposed) {
+          disposeGlbObject(glbHero);
+          return;
+        }
+        // Swap procedural meshes inside playerRig.body with exact hero.glb
+        while (this.playerRig.body.children.length > 0) {
+          const old = this.playerRig.body.children[0];
+          this.playerRig.body.remove(old);
+          disposeFallback(old);
+        }
+        this.playerRig.body.add(glbHero);
+        this.playerRig.body.position.set(0, 0, 0);
+        this.playerRig.body.rotation.set(0, 0, 0);
+        this.playerRig.isGlb = true;
+      })
+      .catch((err) => {
+        console.warn('Could not load hero.glb, keeping fallback rig:', err);
+      });
+
+    // 2. Village NPCs matching the 7 uploaded character GLBs
+    for (const npc of this.npcs) {
+      const spec = NPC_GLB_SPECS[npc.def.archetype];
+      if (!spec) continue;
+      loadNormalizedGlbCharacter(spec, maxAniso)
+        .then((glbNpc) => {
+          if (this.disposed) {
+            disposeGlbObject(glbNpc);
+            return;
+          }
+          npc.group.remove(npc.visualRoot);
+          disposeFallback(npc.visualRoot);
+          npc.visualRoot = glbNpc;
+          npc.group.add(glbNpc);
+          npc.group.position.y = npc.baseY;
+          npc.isGlb = true;
+        })
+        .catch((err) => {
+          console.warn(`Could not load ${spec.url}, keeping fallback rig:`, err);
+        });
+    }
+
+    // 3. Ambient extra villagers (NPC-2.glb & NPC-3.glb)
+    for (const amb of EXTRA_AMBIENT_VILLAGERS) {
+      loadNormalizedGlbCharacter(amb.spec, maxAniso)
+        .then((glb) => {
+          if (this.disposed) {
+            disposeGlbObject(glb);
+            return;
+          }
+          const holder = new THREE.Group();
+          const gy = getTerrainHeight(amb.x, amb.z);
+          holder.position.set(amb.x, gy, amb.z);
+          holder.rotation.y = amb.facing;
+          holder.add(glb);
+          this.scene.add(holder);
+          this.ambientVillagers.push({ group: holder, visual: glb, phase: amb.phase });
+        })
+        .catch((err) => {
+          console.warn(`Could not load ambient villager ${amb.spec.url}:`, err);
+        });
+    }
+  }
+
+  private loadWorldGlbs(): void {
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+
+    const disposeFallback = (obj: THREE.Object3D): void => {
+      obj.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((mat) => mat.dispose());
+      });
+    };
+
+    const swapGroupContents = (name: string, promise: Promise<THREE.Group>, label: string): void => {
+      const target = this.scene.getObjectByName(name);
+      if (!target) return;
+      promise
+        .then((glb) => {
+          if (this.disposed) {
+            disposeGlbObject(glb);
+            return;
+          }
+          while (target.children.length > 0) {
+            const old = target.children[0];
+            target.remove(old);
+            disposeFallback(old);
+          }
+          target.add(glb);
+        })
+        .catch((err) => {
+          console.warn(`Could not load ${label} GLB, keeping fallback:`, err);
+        });
+    };
+
+    // Sacred Complex (E): Temple, Church, Mosque — preserves terrace, stairs, lamps & colliders
+    swapGroupContents(
+      'sacred_temple',
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.temple, rotY: -Math.PI / 2, fitMode: 'uniformY', targetSize: { y: 17.5 } },
+        maxAniso,
+      ),
+      'Temple',
+    );
+    swapGroupContents(
+      'sacred_church',
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.church, rotY: -Math.PI / 2, fitMode: 'uniformY', targetSize: { y: 17.0 } },
+        maxAniso,
+      ),
+      'Church',
+    );
+    swapGroupContents(
+      'sacred_mosque',
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.mosque, rotY: -Math.PI / 2, fitMode: 'uniformY', targetSize: { y: 14.5 } },
+        maxAniso,
+      ),
+      'Mosque',
+    );
+
+    // Stone Arched Bridge (C) — aligned strictly to walkable BRIDGE_DECK_TOP_Y and river span
+    swapGroupContents(
+      'bridge_visual',
+      loadNormalizedGlbAsset(
+        {
+          url: WORLD_GLB_URLS.stoneBridge,
+          rotY: 0,
+          fitMode: 'stretch',
+          targetSize: {
+            x: BRIDGE_HALF_LEN * 2 + 1.2,
+            y: 6.1,
+            z: BRIDGE_HALF_WID * 2 + 0.9,
+          },
+          yOffset: -3.2,
+        },
+        maxAniso,
+      ),
+      'Stone Bridge',
+    );
+
+    // Flower Garland Shop (F) beside Selvi
+    swapGroupContents(
+      'market_garland_shop',
+      loadNormalizedGlbAsset(
+        {
+          url: WORLD_GLB_URLS.flowerShop,
+          rotY: 0,
+          fitMode: 'uniformX',
+          targetSize: { x: 4.9 },
+          doubleSided: true,
+        },
+        maxAniso,
+      ),
+      'Flower Garland Shop',
+    );
+
+    // Traditional Tamil Houses & Chettinad Cement Bungalow (G)
+    swapGroupContents(
+      'house_bungalow',
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.houseCement, rotY: -Math.PI / 2, fitMode: 'uniformX', targetSize: { x: 14.6 } },
+        maxAniso,
+      ),
+      'Cement Bungalow',
+    );
+    ['house_tiled_1', 'house_tiled_4'].forEach((name) => {
+      swapGroupContents(
+        name,
+        loadNormalizedGlbAsset(
+          { url: WORLD_GLB_URLS.houseCement, rotY: -Math.PI / 2, fitMode: 'uniformX', targetSize: { x: 10.6 } },
+          maxAniso,
+        ),
+        name,
+      );
+    });
+    ['house_tiled_0', 'house_tiled_2', 'house_tiled_3', 'house_tiled_5'].forEach((name) => {
+      swapGroupContents(
+        name,
+        loadNormalizedGlbAsset(
+          { url: WORLD_GLB_URLS.houseVillage, rotY: -Math.PI / 2, fitMode: 'uniformX', targetSize: { x: 11.4 } },
+          maxAniso,
+        ),
+        name,
+      );
+    });
+
+    // Cattle Yard Shelter (H): new CattleFarm-1.glb
+    swapGroupContents(
+      'cattle_shed_main',
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.cattleFarm1, rotY: 0, fitMode: 'uniformX', targetSize: { x: 14.4 } },
+        maxAniso,
+      ),
+      'CattleFarm-1',
+    );
+
+    // Playground Stadium (A): new stadium.glb aligned directly to STADIUM_GATE_ANGLE
+    // Keeps Kathiravan (stadium_host.glb) untouched right at the entrance [12.5, 11.5]!
+    const stadiumTarget = this.scene.getObjectByName('stadium_root');
+    if (stadiumTarget) {
+      loadNormalizedGlbAsset(
+        {
+          url: WORLD_GLB_URLS.stadium,
+          rotY: Math.PI / 2 - STADIUM_GATE_ANGLE,
+          fitMode: 'uniformX',
+          targetSize: { x: 48.0 },
+          yOffset: -1.0,
+        },
+        maxAniso,
+      )
+        .then((glbStadium) => {
+          if (this.disposed) {
+            disposeGlbObject(glbStadium);
+            return;
+          }
+          // Dispose procedural stadium bowl & flags cleanly while preserving Kathiravan outside gate
+          this.archAnim.flags = [];
+          while (stadiumTarget.children.length > 0) {
+            const old = stadiumTarget.children[0];
+            stadiumTarget.remove(old);
+            disposeFallback(old);
+          }
+          stadiumTarget.add(glbStadium);
+          stadiumTarget.updateMatrixWorld(true);
+
+          // Populate 28 standing cheering villager NPCs seated directly onto stadium.glb tiers!
+          this.populateStadiumAudience(glbStadium, maxAniso);
+        })
+        .catch((err) => {
+          console.warn('Could not load stadium.glb, keeping fallback stadium:', err);
+        });
+    }
+
+    // Two Kangayam bulls roaming smoothly IN and OUT through the grand SE stadium entrance gate!
+    const cattleOffsets = [
+      { lateral: -1.65, t: 0.25, speed: 0.085, phase: 0.4, scale: 0.96 },
+      { lateral: 1.75, t: 0.72, speed: -0.075, phase: 2.3, scale: 0.92 },
+    ];
+    cattleOffsets.forEach((cfg) => {
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.bull, rotY: -Math.PI / 2, fitMode: 'uniformY', targetSize: { y: 1.66 * cfg.scale } },
+        maxAniso,
+      )
+        .then((glbBull) => {
+          if (this.disposed) {
+            disposeGlbObject(glbBull);
+            return;
+          }
+          const holder = new THREE.Group();
+          holder.name = 'stadium_roaming_bull';
+          holder.add(glbBull);
+          this.scene.add(holder);
+          this.stadiumCows.push({
+            group: holder,
+            t: cfg.t,
+            speed: cfg.speed,
+            lateral: cfg.lateral,
+            phase: cfg.phase,
+          });
+        })
+        .catch((err) => {
+          console.warn('Could not load stadium roaming Bull GLB:', err);
+        });
+    });
+
+    // Dedicated Farmer.glb tending all three newly added tree farms (Banana, Mango, Coconut)
+    // (Cattle yard already has Karthik using Farmer.glb at [52, 41])
+    const farmFarmers = [
+      { x: FARM_LOCATIONS.banana.farmerX, z: FARM_LOCATIONS.banana.farmerZ, facing: FARM_LOCATIONS.banana.farmerFacing, phase: 0.5 },
+      { x: FARM_LOCATIONS.mango.farmerX, z: FARM_LOCATIONS.mango.farmerZ, facing: FARM_LOCATIONS.mango.farmerFacing, phase: 1.8 },
+      { x: FARM_LOCATIONS.coconut.farmerX, z: FARM_LOCATIONS.coconut.farmerZ, facing: FARM_LOCATIONS.coconut.farmerFacing, phase: 3.1 },
+    ];
+    farmFarmers.forEach((f) => {
+      loadNormalizedGlbCharacter(
+        { url: '/models/Farmer.glb', height: 1.9, rotY: -Math.PI / 2 },
+        maxAniso,
+      )
+        .then((glbFarmer) => {
+          if (this.disposed) {
+            disposeGlbObject(glbFarmer);
+            return;
+          }
+          const holder = new THREE.Group();
+          holder.position.set(f.x, getTerrainHeight(f.x, f.z), f.z);
+          holder.rotation.y = f.facing;
+          holder.add(glbFarmer);
+          this.scene.add(holder);
+          this.ambientVillagers.push({ group: holder, visual: glbFarmer, phase: f.phase });
+        })
+        .catch((err) => {
+          console.warn('Could not load Farmer.glb for tree farm:', err);
+        });
+    });
+
+    // Kangayam Bulls (H cattle yard + F bullock cart oxen)
+    for (let i = 0; i < this.cows.length; i++) {
+      const cow = this.cows[i];
+      const sc = cow.scale ?? 1.0;
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.bull, rotY: -Math.PI / 2, fitMode: 'uniformY', targetSize: { y: 1.72 * sc } },
+        maxAniso,
+      )
+        .then((glbBull) => {
+          if (this.disposed) {
+            disposeGlbObject(glbBull);
+            return;
+          }
+          while (cow.group.children.length > 0) {
+            const old = cow.group.children[0];
+            cow.group.remove(old);
+            disposeFallback(old);
+          }
+          cow.group.add(glbBull);
+          cow.isGlb = true;
+        })
+        .catch((err) => {
+          console.warn('Could not load Bull GLB for cow:', err);
+        });
+    }
+
+    for (let i = 0; i < 2; i++) {
+      const oxGroup = this.bullockCart.group.getObjectByName(`cart_ox_${i}`);
+      if (!oxGroup) continue;
+      loadNormalizedGlbAsset(
+        { url: WORLD_GLB_URLS.bull, rotY: -Math.PI / 2, fitMode: 'uniformY', targetSize: { y: 1.48 } },
+        maxAniso,
+      )
+        .then((glbOx) => {
+          if (this.disposed) {
+            disposeGlbObject(glbOx);
+            return;
+          }
+          while (oxGroup.children.length > 0) {
+            const old = oxGroup.children[0];
+            oxGroup.remove(old);
+            disposeFallback(old);
+          }
+          oxGroup.add(glbOx);
+        })
+        .catch((err) => {
+          console.warn('Could not load Bull GLB for cart ox:', err);
+        });
+    }
+
+    // Rice Paddy Fields (D) — swap flat pads with rich 3D paddy rows, retaining raised bund rims
+    for (let i = 0; i < 7; i++) {
+      const pad = this.scene.getObjectByName(`paddy_plot_${i}`);
+      if (!pad || !pad.parent) continue;
+      const { x, z, w, d, gy } = pad.userData as {
+        x: number;
+        z: number;
+        w: number;
+        d: number;
+        gy: number;
+      };
+      loadNormalizedGlbAsset(
+        {
+          url: WORLD_GLB_URLS.ricePaddy,
+          rotY: (i % 2) * (Math.PI / 2),
+          fitMode: 'stretch',
+          targetSize: { x: w, y: 1.15, z: d },
+          yOffset: -0.05,
+          castShadow: false,
+          receiveShadow: true,
+        },
+        maxAniso,
+      )
+        .then((glbPaddy) => {
+          if (this.disposed) {
+            disposeGlbObject(glbPaddy);
+            return;
+          }
+          glbPaddy.position.set(x, gy + 0.08, z);
+          pad.parent?.add(glbPaddy);
+          pad.parent?.remove(pad);
+          disposeFallback(pad);
+        })
+        .catch((err) => {
+          console.warn('Could not load rice_paddy GLB:', err);
+        });
+    }
+  }
+
+  /**
+   * Places standing village spectators around the stadium audience bowl, raycasting
+   * straight down onto stadium.glb tiers so every character stands flush on the steps.
+   */
+  private populateStadiumAudience(glbStadium: THREE.Group, maxAniso: number): void {
+    const spectatorSpecs = [
+      { url: '/models/NPC-1.glb', height: 1.68, rotY: -Math.PI / 2 },
+      { url: '/models/NPC-2.glb', height: 1.84, rotY: -Math.PI / 2 },
+      { url: '/models/NPC-4.glb', height: 1.74, rotY: -Math.PI / 2 },
+      { url: '/models/NPC-5.glb', height: 1.82, rotY: -Math.PI / 2 },
+      { url: '/models/NPC-7.glb', height: 1.72, rotY: -Math.PI / 2 },
+      { url: '/models/GarlandShopGirl.glb', height: 1.74, rotY: -Math.PI / 2 },
+      { url: '/models/KolamGirl_3d.glb', height: 1.74, rotY: -Math.PI / 2 },
+      { url: '/models/SugarCaneFarmer.glb', height: 1.86, rotY: -Math.PI / 2 },
+      { url: '/models/Farmer.glb', height: 1.88, rotY: -Math.PI / 2 },
+    ];
+
+    const meshes: THREE.Object3D[] = [];
+    glbStadium.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o);
+    });
+    const raycaster = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const origin = new THREE.Vector3();
+
+    const rings: Array<{ r: number; count: number; fallbackY: number; offset: number }> = [
+      { r: 17.6, count: 14, fallbackY: 2.2, offset: 0.1 },
+      { r: 20.6, count: 14, fallbackY: 4.1, offset: 0.34 },
+    ];
+
+    let specIdx = 0;
+    for (const ring of rings) {
+      for (let i = 0; i < ring.count; i++) {
+        const ang = (i / ring.count) * Math.PI * 2 + ring.offset;
+        // Skip front SE gate & opposite rear gate so entrances remain wide open!
+        let dFront = Math.abs(ang - STADIUM_GATE_ANGLE);
+        while (dFront > Math.PI) dFront = Math.abs(dFront - Math.PI * 2);
+        let dBack = Math.abs(ang - (STADIUM_GATE_ANGLE + Math.PI));
+        while (dBack > Math.PI) dBack = Math.abs(dBack - Math.PI * 2);
+        if (dFront < 0.42 || dBack < 0.38) continue;
+
+        const wx = STADIUM_CENTER.x + Math.cos(ang) * ring.r;
+        const wz = STADIUM_CENTER.z + Math.sin(ang) * ring.r;
+        origin.set(wx, 18, wz);
+        raycaster.set(origin, down);
+        const hits = raycaster.intersectObjects(meshes, false);
+        const groundY = hits.length > 0 && hits[0].point.y > 0.6 && hits[0].point.y < 8.5
+          ? hits[0].point.y
+          : ring.fallbackY;
+
+        const spec = spectatorSpecs[specIdx++ % spectatorSpecs.length];
+        const phase = ang * 1.9 + specIdx * 0.6;
+        loadNormalizedGlbCharacter(spec, maxAniso)
+          .then((glbNpc) => {
+            if (this.disposed) {
+              disposeGlbObject(glbNpc);
+              return;
+            }
+            const holder = new THREE.Group();
+            holder.position.set(wx, groundY, wz);
+            // Face inward toward center arena
+            holder.rotation.y = Math.atan2(STADIUM_CENTER.x - wx, STADIUM_CENTER.z - wz);
+            holder.add(glbNpc);
+            this.scene.add(holder);
+            this.ambientVillagers.push({ group: holder, visual: glbNpc, phase });
+          })
+          .catch(() => {
+            // Skip silently if an individual spectator fails to clone
+          });
+      }
+    }
   }
 
   public startGame(): void {
@@ -678,7 +1185,44 @@ export class VillageEngine {
       1 + this.landSquash * 0.45,
     );
 
-    if (moveSpeed > 0.2 && this.isGrounded) {
+    if (this.playerRig.isGlb) {
+      // Natural whole-body locomotion kinematics for static photorealistic hero.glb
+      if (moveSpeed > 0.2 && this.isGrounded) {
+        const freq = isSprinting ? 14.0 : 9.2;
+        this.walkCycle += dt * freq;
+        const bob = Math.abs(Math.cos(this.walkCycle)) * (isSprinting ? 0.13 : 0.075);
+        const sway = Math.sin(this.walkCycle) * (isSprinting ? 0.06 : 0.038);
+        const lean = isSprinting ? 0.15 : 0.075;
+        this.playerRig.body.position.y = THREE.MathUtils.damp(this.playerRig.body.position.y, bob, 18, dt);
+        this.playerRig.body.rotation.x = THREE.MathUtils.damp(this.playerRig.body.rotation.x, lean, 12, dt);
+        this.playerRig.body.rotation.z = THREE.MathUtils.damp(this.playerRig.body.rotation.z, sway, 14, dt);
+
+        this.stepSoundTimer -= dt;
+        if (this.stepSoundTimer <= 0) {
+          this.stepSoundTimer = isSprinting ? 0.24 : 0.37;
+          const onBridge =
+            Math.abs(this.playerPos.x - BRIDGE_CENTER.x) <= BRIDGE_HALF_LEN &&
+            Math.abs(this.playerPos.z - BRIDGE_CENTER.z) <= BRIDGE_HALF_WID;
+          const onTerrace =
+            this.playerPos.x > TEMPLE_TERRACE.minX && this.playerPos.z < TEMPLE_TERRACE.maxZ;
+          this.audio.playFootstep(isSprinting, onBridge || onTerrace);
+          if (isSprinting) {
+            this.spawnDust(this.playerPos.x, groundY, this.playerPos.z, 1, 0.7);
+          }
+        }
+      } else if (!this.isGrounded) {
+        const airPitch = THREE.MathUtils.clamp(-this.playerVelY * 0.022, -0.1, 0.12);
+        this.playerRig.body.position.y = THREE.MathUtils.damp(this.playerRig.body.position.y, 0, 10, dt);
+        this.playerRig.body.rotation.x = THREE.MathUtils.damp(this.playerRig.body.rotation.x, airPitch, 10, dt);
+        this.playerRig.body.rotation.z = THREE.MathUtils.damp(this.playerRig.body.rotation.z, 0, 10, dt);
+      } else {
+        const breath = Math.sin(this.elapsed * 2.0) * 0.012;
+        this.playerRig.body.position.y = THREE.MathUtils.damp(this.playerRig.body.position.y, 0, 12, dt);
+        this.playerRig.body.rotation.x = THREE.MathUtils.damp(this.playerRig.body.rotation.x, breath * 0.5, 10, dt);
+        this.playerRig.body.rotation.z = THREE.MathUtils.damp(this.playerRig.body.rotation.z, Math.sin(this.elapsed * 0.9) * 0.008, 8, dt);
+        this.playerRig.body.scale.y = (1 - this.landSquash) * (1 + breath * 0.7);
+      }
+    } else if (moveSpeed > 0.2 && this.isGrounded) {
       const freq = isSprinting ? 14.5 : 9.4;
       this.walkCycle += dt * freq;
       const swing = Math.sin(this.walkCycle) * (isSprinting ? 0.85 : 0.56);
@@ -855,6 +1399,33 @@ export class VillageEngine {
       const dz = this.playerPos.z - n.def.pos[1];
       const dist = Math.hypot(dx, dz);
       const near = dist < 6.5;
+
+      if (n.isGlb) {
+        // Keep exact GLB feet planted solidly on the ground; breathe via subtle scale.y & greet by turning
+        const breath = Math.sin(t * 1.8 + n.phase) * 0.011;
+        n.visualRoot.scale.set(1 - breath * 0.25, 1 + breath, 1 - breath * 0.25);
+        n.visualRoot.rotation.z = Math.sin(t * 0.75 + n.phase) * 0.01;
+        n.group.position.y = n.baseY;
+
+        let targetYaw = n.def.facing;
+        if (near) {
+          const worldAng = Math.atan2(dx, dz);
+          let rel = worldAng - n.def.facing;
+          while (rel > Math.PI) rel -= Math.PI * 2;
+          while (rel < -Math.PI) rel += Math.PI * 2;
+          targetYaw = n.def.facing + THREE.MathUtils.clamp(rel, -0.95, 0.95);
+        }
+        let diff = targetYaw - n.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        n.group.rotation.y += diff * (1 - Math.exp(-5 * dt));
+
+        // Gentle welcoming nod when the player steps close
+        const targetPitch = near ? Math.max(0, Math.sin(t * 2.6 + n.phase)) * 0.045 : 0;
+        n.visualRoot.rotation.x = THREE.MathUtils.damp(n.visualRoot.rotation.x, targetPitch, 6, dt);
+        continue;
+      }
+
       if (near) {
         const holdsPropOnWaveArm =
           n.def.archetype === 'archakar' || n.def.archetype === 'sugarcane_farmer';
@@ -876,17 +1447,61 @@ export class VillageEngine {
         n.waveArm.rotation.z = THREE.MathUtils.damp(n.waveArm.rotation.z, n.waveSign * 0.06, 6, dt);
         n.head.rotation.y = THREE.MathUtils.damp(n.head.rotation.y, Math.sin(t * 0.45 + n.phase) * 0.14, 3, dt);
       }
-      n.group.position.y =
-        (n.def.pos[0] > TEMPLE_TERRACE.minX && n.def.pos[1] < TEMPLE_TERRACE.maxZ
-          ? TEMPLE_TERRACE.height + 0.05
-          : getTerrainHeight(n.def.pos[0], n.def.pos[1])) +
-        Math.sin(t * 1.6 + n.phase) * 0.015;
+      n.group.position.y = n.baseY + Math.sin(t * 1.6 + n.phase) * 0.015;
     }
 
-    // Kangayam cattle grazing head bob & tail swish
+    // Ambient extra villagers subtle breathing & sway
+    for (const amb of this.ambientVillagers) {
+      const b = Math.sin(t * 1.65 + amb.phase) * 0.011;
+      amb.visual.scale.set(1 - b * 0.25, 1 + b, 1 - b * 0.25);
+      amb.visual.rotation.z = Math.sin(t * 0.7 + amb.phase) * 0.008;
+    }
+
+    // Gentle wind sway on Banana, Mango & Coconut farm foliage
+    for (const p of this.farmAnim.swayingPalms) {
+      p.crown.rotation.z = Math.sin(t * 1.15 + p.phase) * 0.042;
+      p.crown.rotation.x = Math.cos(t * 0.9 + p.phase) * 0.028;
+    }
+    for (const lf of this.farmAnim.swayingLeaves) {
+      lf.obj.rotation.z = Math.sin(t * 1.4 + lf.phase) * lf.amp;
+    }
+
+    // Kangayam cattle grazing head bob & tail swish (or gentle breathing for GLB bulls)
     for (const c of this.cows) {
-      c.head.rotation.x = 0.25 + Math.sin(t * 0.9 + c.phase) * 0.28;
-      c.tail.rotation.z = Math.sin(t * 2.4 + c.phase) * 0.25;
+      if (c.isGlb) {
+        const b = Math.sin(t * 1.45 + c.phase) * 0.015;
+        c.group.scale.set(1 - b * 0.2, 1 + b, 1 + b * 0.15);
+        c.group.rotation.z = Math.sin(t * 0.6 + c.phase) * 0.012;
+      } else {
+        c.head.rotation.x = 0.25 + Math.sin(t * 0.9 + c.phase) * 0.28;
+        c.tail.rotation.z = Math.sin(t * 2.4 + c.phase) * 0.25;
+      }
+    }
+
+    // Stadium cattle smoothly walking IN and OUT through the SE stadium entrance gate!
+    const gateDirX = Math.cos(STADIUM_GATE_ANGLE);
+    const gateDirZ = Math.sin(STADIUM_GATE_ANGLE);
+    const gatePerpX = -gateDirZ;
+    const gatePerpZ = gateDirX;
+    for (const sc of this.stadiumCows) {
+      sc.t += sc.speed * dt;
+      if (sc.t > 1) {
+        sc.t = 1;
+        sc.speed *= -1;
+      } else if (sc.t < 0) {
+        sc.t = 0;
+        sc.speed *= -1;
+      }
+      // Radial distance from stadium center: 8m (inside sandy arena) <-> 34m (outside main gate)
+      const rad = THREE.MathUtils.lerp(8.5, 33.5, sc.t);
+      const wx = STADIUM_CENTER.x + gateDirX * rad + gatePerpX * sc.lateral;
+      const wz = STADIUM_CENTER.z + gateDirZ * rad + gatePerpZ * sc.lateral;
+      const gy = getTerrainHeight(wx, wz);
+      const walkBob = Math.abs(Math.sin(t * 5.2 + sc.phase)) * 0.075;
+      sc.group.position.set(wx, gy + walkBob, wz);
+      const sign = sc.speed >= 0 ? 1 : -1;
+      sc.group.rotation.y = Math.atan2(gateDirX * sign, gateDirZ * sign);
+      sc.group.rotation.z = Math.sin(t * 5.2 + sc.phase) * 0.02;
     }
 
     // Poultry pecking & tiny stroll
@@ -1041,13 +1656,24 @@ export class VillageEngine {
 
     this.textures.dispose();
     this.audio.dispose();
+    clearGlbCharacterCache();
+    clearGlbWorldCache();
 
     this.scene.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
       if (m.material) {
-        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
-        else m.material.dispose();
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach((mat) => {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            mat.map?.dispose();
+            mat.normalMap?.dispose();
+            mat.roughnessMap?.dispose();
+            mat.metalnessMap?.dispose();
+            mat.emissiveMap?.dispose();
+          }
+          mat.dispose();
+        });
       }
     });
 

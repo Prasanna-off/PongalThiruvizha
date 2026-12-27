@@ -315,16 +315,22 @@ export class CollisionWorld {
       }
     }
 
-    // 3. Stadium circular wall ring with open SE Gopuram Gate (and wide enough passage)
+    // 3. Stadium circular wall ring with wide open SE Gopuram Gate (and opposite rear arch)
+    //    so both the Hero and Kangayam cattle can freely enter and exit the stadium arena
     const sdx = pos.x - STADIUM_CENTER.x;
     const sdz = pos.z - STADIUM_CENTER.z;
     const sd = Math.hypot(sdx, sdz);
     const gateAng = Math.atan2(26 - STADIUM_CENTER.z, 22 - STADIUM_CENTER.x);
+    const backGateAng = gateAng + Math.PI;
     const playerAng = Math.atan2(sdz, sdx);
+
     let angDiff = Math.abs(playerAng - gateAng);
     if (angDiff > Math.PI) angDiff = Math.PI * 2 - angDiff;
 
-    const inGateOpening = angDiff < 0.2;
+    let backDiff = Math.abs(playerAng - backGateAng);
+    while (backDiff > Math.PI) backDiff = Math.abs(backDiff - Math.PI * 2);
+
+    const inGateOpening = angDiff < 0.34 || backDiff < 0.28;
     if (!inGateOpening && sd > STADIUM_INNER_R - playerRadius && sd < STADIUM_OUTER_R + playerRadius) {
       const midR = (STADIUM_INNER_R + STADIUM_OUTER_R) * 0.5;
       if (sd < midR) {

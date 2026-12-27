@@ -28,15 +28,19 @@ export interface PlayerRig {
   legL: THREE.Group;
   legR: THREE.Group;
   shadow: THREE.Mesh;
+  isGlb?: boolean;
 }
 
 export interface AnimatedNpc {
   def: NpcDef;
   group: THREE.Group;
+  visualRoot: THREE.Group;
   waveArm: THREE.Group;
   waveSign: 1 | -1;
   head: THREE.Group;
   phase: number;
+  baseY: number;
+  isGlb?: boolean;
 }
 
 export interface AnimatedCow {
@@ -44,6 +48,8 @@ export interface AnimatedCow {
   head: THREE.Group;
   tail: THREE.Group;
   phase: number;
+  scale?: number;
+  isGlb?: boolean;
 }
 
 export interface AnimatedBird {
@@ -1102,8 +1108,10 @@ export function buildVillageNpcs(tex: VillageTextures): { group: THREE.Group; np
       npcGroup.add(waveArm);
     }
 
-    npcGroup.position.set(def.pos[0], gy, def.pos[1]);
-    npcGroup.rotation.y = def.facing;
+    const actorRoot = new THREE.Group();
+    actorRoot.position.set(def.pos[0], gy, def.pos[1]);
+    actorRoot.rotation.y = def.facing;
+    actorRoot.add(npcGroup);
 
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.66, 0.78, 28),
@@ -1116,11 +1124,20 @@ export function buildVillageNpcs(tex: VillageTextures): { group: THREE.Group; np
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.05;
-    npcGroup.add(ring);
+    actorRoot.add(ring);
 
-    npcGroup.add(makeContactShadow(tex, 0.74));
-    group.add(npcGroup);
-    npcs.push({ def, group: npcGroup, waveArm, waveSign, head, phase: idx * 1.1 });
+    actorRoot.add(makeContactShadow(tex, 0.74));
+    group.add(actorRoot);
+    npcs.push({
+      def,
+      group: actorRoot,
+      visualRoot: npcGroup,
+      waveArm,
+      waveSign,
+      head,
+      phase: idx * 1.1,
+      baseY: gy,
+    });
   });
 
   return { group, npcs };
@@ -1273,11 +1290,18 @@ export function buildLivestock(tex: VillageTextures): {
 
   const placeCow = (x: number, z: number, rotY: number, coatHex: number, hornPaint: number, scale = 1) => {
     const built = buildSculptedOx(coatHex, hornPaint, scale, true);
+    built.cow.name = `cattle_cow_${cows.length}`;
     built.cow.position.set(x, getTerrainHeight(x, z), z);
     built.cow.rotation.y = rotY;
     built.cow.add(makeContactShadow(tex, 1.25 * scale));
     group.add(built.cow);
-    cows.push({ group: built.cow, head: built.head, tail: built.tail, phase: x * 0.4 + z * 0.3 });
+    cows.push({
+      group: built.cow,
+      head: built.head,
+      tail: built.tail,
+      phase: x * 0.4 + z * 0.3,
+      scale,
+    });
   };
 
   placeCow(63, 45.5, 0.8, 0xf2ece0, 0xc93226, 1.0);
@@ -1430,6 +1454,7 @@ export function buildBullockCart(tex: VillageTextures): BullockCartActor {
     group.add(beam);
 
     const ox = buildSculptedOx(0xf2ece0, idx === 0 ? 0xd93226 : 0xf2b705, 0.78, true);
+    ox.cow.name = `cart_ox_${idx}`;
     ox.cow.position.set(px, 0, 2.75);
     group.add(ox.cow);
   });

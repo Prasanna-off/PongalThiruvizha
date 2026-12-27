@@ -176,6 +176,7 @@ export function buildStadium(
   anim: AnimatedArchitectureRefs,
 ): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'stadium_root';
   group.position.set(STADIUM_CENTER.x, 0, STADIUM_CENTER.z);
 
   const wallMat = new THREE.MeshStandardMaterial({
@@ -421,7 +422,11 @@ export function buildStadium(
 /** C: Carved Granite Arched Bridge spanning the river at (-16, 42) */
 export function buildStoneBridge(tex: VillageTextures): THREE.Group {
   const group = new THREE.Group();
+  group.name = 'bridge_root';
   group.position.set(BRIDGE_CENTER.x, 0, BRIDGE_CENTER.z);
+  const visual = new THREE.Group();
+  visual.name = 'bridge_visual';
+  group.add(visual);
 
   const stoneMat = new THREE.MeshStandardMaterial({
     map: tex.graniteStone,
@@ -452,7 +457,7 @@ export function buildStoneBridge(tex: VillageTextures): THREE.Group {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.18, 0.55, BRIDGE_HALF_WID * 2), stoneMat);
     slab.position.set(lx, deckY - 0.275, 0);
     slab.rotation.z = slopeAngle;
-    group.add(slab);
+    visual.add(slab);
 
     // Spandrel wall dropping down over piers (leaving arched center opening over water)
     const archClearance = Math.abs(lx) < 6.4 ? Math.sqrt(Math.max(0, 6.4 * 6.4 - lx * lx)) * 0.34 - 1.2 : -3.4;
@@ -462,7 +467,7 @@ export function buildStoneBridge(tex: VillageTextures): THREE.Group {
       [-BRIDGE_HALF_WID + 0.35, BRIDGE_HALF_WID - 0.35].forEach((sz) => {
         const sp = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.15, spandrelH, 0.7), stoneMat);
         sp.position.set(lx, dropBottom + spandrelH * 0.5, sz);
-        group.add(sp);
+        visual.add(sp);
       });
     }
 
@@ -471,7 +476,7 @@ export function buildStoneBridge(tex: VillageTextures): THREE.Group {
       const parapet = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.95, 0.58), copingMat);
       parapet.position.set(lx, deckY + 0.48, pz);
       parapet.rotation.z = slopeAngle;
-      group.add(parapet);
+      visual.add(parapet);
     });
   }
 
@@ -482,7 +487,7 @@ export function buildStoneBridge(tex: VillageTextures): THREE.Group {
   archMesh.rotation.y = Math.PI / 2;
   archMesh.scale.set(1, 0.34, 1);
   archMesh.position.y = -1.25;
-  group.add(archMesh);
+  visual.add(archMesh);
 
   // Corner pillar posts with lotus caps
   [-BRIDGE_HALF_LEN + 0.4, 0, BRIDGE_HALF_LEN - 0.4].forEach((px) => {
@@ -490,12 +495,12 @@ export function buildStoneBridge(tex: VillageTextures): THREE.Group {
     [-BRIDGE_HALF_WID + 0.3, BRIDGE_HALF_WID - 0.3].forEach((pz) => {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.55, 0.9), copingMat);
       post.position.set(px, py + 0.75, pz);
-      group.add(post);
+      visual.add(post);
 
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), stoneMat);
       finial.position.set(px, py + 1.65, pz);
       finial.scale.set(1, 0.85, 1);
-      group.add(finial);
+      visual.add(finial);
     });
   });
 
@@ -733,6 +738,7 @@ export function buildSacredComplex(
 
   // ── 1. DRAVIDIAN HINDU TEMPLE (West side of plaza) ──────────────────
   const temple = new THREE.Group();
+  temple.name = 'sacred_temple';
   temple.position.set(44, baseY, -54);
 
   // Compound wall behind & beside shrine
@@ -862,6 +868,7 @@ export function buildSacredComplex(
 
   // ── 2. SOUTH INDIAN CHURCH (Center of plaza) ────────────────────────
   const church = new THREE.Group();
+  church.name = 'sacred_church';
   church.position.set(67.5, baseY, -52);
 
   // Nave body + terracotta pitched roof
@@ -952,6 +959,7 @@ export function buildSacredComplex(
 
   // ── 3. VILLAGE MOSQUE (East side of plaza) ──────────────────────────
   const mosque = new THREE.Group();
+  mosque.name = 'sacred_mosque';
   mosque.position.set(86, baseY, -49);
 
   // Prayer hall base + cream walls
@@ -1103,8 +1111,9 @@ export function buildTamilHouses(
   });
   anim.lanternMaterials.push(warmWinMat);
 
-  const createTiledHouse = (x: number, z: number, rotY: number, wallMat: THREE.Material, scale = 1) => {
+  const createTiledHouse = (x: number, z: number, rotY: number, wallMat: THREE.Material, scale = 1, name?: string) => {
     const h = new THREE.Group();
+    if (name) h.name = name;
     const gy = getTerrainHeight(x, z);
     h.position.set(x, gy, z);
     h.rotation.y = rotY;
@@ -1214,6 +1223,7 @@ export function buildTamilHouses(
   // Two-story Chettinad Bungalow landmark!
   const createBungalow = (x: number, z: number, rotY: number) => {
     const b = new THREE.Group();
+    b.name = 'house_bungalow';
     b.position.set(x, getTerrainHeight(x, z), z);
     b.rotation.y = rotY;
 
@@ -1264,12 +1274,12 @@ export function buildTamilHouses(
   };
 
   // Place Agraharam houses, huts, and bungalow framing the eastern streets
-  createTiledHouse(44, -2, -Math.PI / 2 - 0.12, creamMat, 1.0);
-  createTiledHouse(48, 12, -Math.PI / 2 + 0.08, ochreMat, 0.95);
-  createTiledHouse(39, 25, -Math.PI * 0.65, paleBlueMat, 0.88);
-  createTiledHouse(62, -4, -Math.PI / 2, ochreMat, 0.92);
-  createTiledHouse(74, -10, -Math.PI / 2, creamMat, 0.95);
-  createTiledHouse(78, 22, -Math.PI / 2, paleBlueMat, 0.9);
+  createTiledHouse(44, -2, -Math.PI / 2 - 0.12, creamMat, 1.0, 'house_tiled_0');
+  createTiledHouse(48, 12, -Math.PI / 2 + 0.08, ochreMat, 0.95, 'house_tiled_1');
+  createTiledHouse(39, 25, -Math.PI * 0.65, paleBlueMat, 0.88, 'house_tiled_2');
+  createTiledHouse(62, -4, -Math.PI / 2, ochreMat, 0.92, 'house_tiled_3');
+  createTiledHouse(74, -10, -Math.PI / 2, creamMat, 0.95, 'house_tiled_4');
+  createTiledHouse(78, 22, -Math.PI / 2, paleBlueMat, 0.9, 'house_tiled_5');
   createBungalow(67, 13, -Math.PI / 2);
 
   // Charming cluster of traditional thatched huts on southern street & edge
@@ -1296,8 +1306,9 @@ export function buildMarketAndBanners(
   const woodMat = new THREE.MeshStandardMaterial({ map: tex.woodPlank, roughness: 0.84 });
   const clothColors = [0xc92c63, 0xe89c1c, 0x267f82, 0xb83526];
 
-  const buildStall = (x: number, z: number, rotY: number, colorIdx: number) => {
+  const buildStall = (x: number, z: number, rotY: number, colorIdx: number, name?: string) => {
     const s = new THREE.Group();
+    if (name) s.name = name;
     s.position.set(x, getTerrainHeight(x, z), z);
     s.rotation.y = rotY;
 
@@ -1344,7 +1355,7 @@ export function buildMarketAndBanners(
   };
 
   buildStall(12, 26.5, -0.55, 0);
-  buildStall(21.5, 14.5, -1.0, 1);
+  buildStall(21.5, 14.5, -1.0, 1, 'market_garland_shop');
   buildStall(26.5, 3.5, -1.25, 2);
   buildStall(17.5, 42.5, 2.6, 3);
 
@@ -1426,6 +1437,7 @@ export function buildCattleYard(
 
   // Open thatched cattle shelter on the north edge of paddock
   const shed = new THREE.Group();
+  shed.name = 'cattle_shed_main';
   shed.position.set(66, 0, 39.5);
   [-5.2, 0, 5.2].forEach((px) => {
     [-2.4, 2.4].forEach((pz) => {
